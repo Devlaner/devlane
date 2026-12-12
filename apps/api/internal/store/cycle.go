@@ -35,8 +35,33 @@ func (s *CycleStore) ListByProjectID(ctx context.Context, projectID uuid.UUID) (
 	return list, err
 }
 
+var ErrCycleConflict = errors.New("cycle changed while saving")
+
+// Update commits an edit or completion only if the cycle is still at the
+// version we read. Unlike Save, Updates never upserts on a missed match.
 func (s *CycleStore) Update(ctx context.Context, c *model.Cycle) error {
-	return s.db.WithContext(ctx).Save(c).Error
+	updatedAt := s.db.NowFunc()
+	result := s.db.WithContext(ctx).Model(&model.Cycle{}).
+		Where("id = ? AND version = ?", c.ID, c.Version).
+		Updates(map[string]any{
+			"name":              c.Name,
+			"description":       c.Description,
+			"status":            c.Status,
+			"start_date":        c.StartDate,
+			"end_date":          c.EndDate,
+			"progress_snapshot": c.ProgressSnapshot,
+			"version":           c.Version + 1,
+			"updated_at":        updatedAt,
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrCycleConflict
+	}
+	c.Version++
+	c.UpdatedAt = updatedAt
+	return nil
 }
 
 func (s *CycleStore) Delete(ctx context.Context, id uuid.UUID) error {
