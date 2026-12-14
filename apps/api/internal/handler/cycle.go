@@ -9,6 +9,7 @@ import (
 
 	"github.com/Devlaner/devlane/api/internal/middleware"
 	"github.com/Devlaner/devlane/api/internal/service"
+	"github.com/Devlaner/devlane/api/internal/store"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -213,6 +214,10 @@ func (h *CycleHandler) Update(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		if errors.Is(err, store.ErrCycleConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "The cycle changed. Refresh and try again."})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update cycle"})
 		return
 	}
@@ -394,6 +399,10 @@ func (h *CycleHandler) CompleteCycle(c *gin.Context) {
 		}
 		if err == service.ErrInvalidTargetCycle {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid target cycle"})
+			return
+		}
+		if errors.Is(err, store.ErrCycleConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": "The cycle changed. Refresh and try again."})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to complete cycle"})
