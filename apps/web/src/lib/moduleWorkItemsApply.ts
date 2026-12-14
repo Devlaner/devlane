@@ -1,6 +1,8 @@
 import type { IssueApiResponse, StateApiResponse } from '../api/types';
 import type { ModuleDueDatePreset, ModuleWorkItemsFiltersState } from './moduleWorkItemsPrefs';
 import type { ProjectIssuesDisplayState } from './projectIssuesDisplay';
+import { createDateRangeFilter } from './dateFilters';
+import { parseISODateForDisplay } from './dateOnly';
 import { normalizeUuidKey } from './utils';
 
 function startOfWeek(d: Date): Date {
@@ -47,8 +49,7 @@ export function filterModuleIssues(
   const mentionedKeySet = new Set(mentionedUserIds.map((x) => normalizeUuidKey(x)));
 
   const now = new Date();
-  const sod = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const addDays = (days: number) => new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
   const duePresetsEff =
     duePresets.length > 0 ? duePresets : f.dueAfter || f.dueBefore ? (['custom'] as const) : [];
@@ -58,6 +59,15 @@ export function filterModuleIssues(
       : f.startAfter || f.startBefore
         ? (['custom'] as const)
         : [];
+
+  const dueEffective =
+    duePresetsEff.length && !(duePresetsEff.includes('custom') && (!f.dueAfter || !f.dueBefore));
+  const startEffective =
+    startPresetsEff.length &&
+    !(startPresetsEff.includes('custom') && (!f.startAfter || !f.startBefore));
+  const matchesStart = startEffective
+    ? createDateRangeFilter(startPresetsEff, f.startAfter, f.startBefore, now)
+    : null;
 
   const stateGroupMap: Record<string, string> = {
     backlog: 'backlog',
@@ -150,64 +160,24 @@ export function filterModuleIssues(
       if (g !== 'backlog') return false;
     }
 
-    const dueEffective =
-      duePresetsEff.length && !(duePresetsEff.includes('custom') && (!f.dueAfter || !f.dueBefore));
-
     if (dueEffective) {
-      const td =
-        issue.target_date != null && issue.target_date !== ''
-          ? new Date(issue.target_date).getTime()
-          : null;
+      const due = parseISODateForDisplay(issue.target_date);
       const ok = duePresetsEff.some((preset) => {
         if (preset === 'no_due') return !issue.target_date;
-        if (preset === 'overdue') return td != null && td < sod;
-        if (preset === 'this_week') {
-          if (issue.target_date == null || issue.target_date === '') return false;
-          const t = new Date(issue.target_date);
-          return t >= startOfWeek(now) && t <= endOfWeek(now);
-        }
+        if (!due) return false;
+        if (preset === 'overdue') return due < today;
+        if (preset === 'this_week') return due >= startOfWeek(now) && due <= endOfWeek(now);
         if (preset === 'custom') {
-          if (!f.dueAfter || !f.dueBefore) return false;
-          if (td == null) return false;
-          const a = new Date(f.dueAfter).getTime();
-          const b = new Date(f.dueBefore).getTime();
-          return td >= a && td <= b;
+          const after = parseISODateForDisplay(f.dueAfter);
+          const before = parseISODateForDisplay(f.dueBefore);
+          return after && before && due >= after && due <= before;
         }
         return false;
       });
       if (!ok) return false;
     }
 
-    const startEffective =
-      startPresetsEff.length &&
-      !(startPresetsEff.includes('custom') && (!f.startAfter || !f.startBefore));
-
-    if (startEffective) {
-      const sd = issue.start_date ? new Date(issue.start_date) : null;
-      if (!sd) return false;
-      const ok = startPresetsEff.some((preset) => {
-        if (preset === 'custom' && f.startAfter && f.startBefore) {
-          const after = new Date(f.startAfter);
-          const before = new Date(f.startBefore);
-          return sd >= after && sd <= before;
-        }
-        if (preset === 'custom') return false;
-        const end =
-          preset === '1_week'
-            ? addDays(7)
-            : preset === '2_weeks'
-              ? addDays(14)
-              : preset === '1_month'
-                ? addDays(30)
-                : preset === '2_months'
-                  ? addDays(60)
-                  : null;
-        return Boolean(end && sd >= now && sd <= end);
-      });
-      if (!ok) return false;
-    }
-
-    return true;
+    return !matchesStart || matchesStart(issue.start_date);
   });
 }
 

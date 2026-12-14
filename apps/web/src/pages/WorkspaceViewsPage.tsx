@@ -25,6 +25,7 @@ import type {
 } from '../api/types';
 import type { Priority } from '../types';
 import { getImageUrl } from '../lib/utils';
+import { filterIssuesByViewDates } from '../lib/dateFilters';
 import {
   parseWorkspaceViewFiltersFromSearchParams,
   type StateGroup,
@@ -273,65 +274,8 @@ export function WorkspaceViewsPage() {
         return true;
       });
     }
-    const now = new Date();
-    const addDays = (d: number) => new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
-    // Only apply start date filter when we have a valid range for "custom" (otherwise custom would exclude all)
-    const startDateEffective =
-      filters.startDate.length &&
-      !(filters.startDate.includes('custom') && (!filters.startAfter || !filters.startBefore));
-    if (startDateEffective) {
-      list = list.filter((i) => {
-        const sd = i.start_date ? new Date(i.start_date) : null;
-        if (!sd) return false;
-        return filters.startDate.some((preset) => {
-          if (preset === 'custom' && filters.startAfter && filters.startBefore) {
-            const after = new Date(filters.startAfter);
-            const before = new Date(filters.startBefore);
-            return sd >= after && sd <= before;
-          }
-          if (preset === 'custom') return false;
-          const end =
-            preset === '1_week'
-              ? addDays(7)
-              : preset === '2_weeks'
-                ? addDays(14)
-                : preset === '1_month'
-                  ? addDays(30)
-                  : preset === '2_months'
-                    ? addDays(60)
-                    : null;
-          return end && sd >= now && sd <= end;
-        });
-      });
-    }
-    const dueDateEffective =
-      filters.dueDate.length &&
-      !(filters.dueDate.includes('custom') && (!filters.dueAfter || !filters.dueBefore));
-    if (dueDateEffective) {
-      list = list.filter((i) => {
-        const td = i.target_date ? new Date(i.target_date) : null;
-        if (!td) return false;
-        return filters.dueDate.some((preset) => {
-          if (preset === 'custom' && filters.dueAfter && filters.dueBefore) {
-            const after = new Date(filters.dueAfter);
-            const before = new Date(filters.dueBefore);
-            return td >= after && td <= before;
-          }
-          if (preset === 'custom') return false;
-          const end =
-            preset === '1_week'
-              ? addDays(7)
-              : preset === '2_weeks'
-                ? addDays(14)
-                : preset === '1_month'
-                  ? addDays(30)
-                  : preset === '2_months'
-                    ? addDays(60)
-                    : null;
-          return end && td >= now && td <= end;
-        });
-      });
-    }
+    list = filterIssuesByViewDates(list, filters);
+
     // Static view filters: assigned to me, created by me, subscribed
     if (viewId === 'assigned' && currentUser?.id) {
       list = list.filter((i) => i.assignee_ids?.includes(currentUser.id));

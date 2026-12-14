@@ -18,6 +18,7 @@ import type {
 import { findWorkspaceMemberByUserId, getImageUrl } from '../lib/utils';
 import { slugify } from '../lib/slug';
 import { parseISODateLocal } from '../lib/dateOnly';
+import { createDateRangeFilter } from '../lib/dateFilters';
 import { MODULE_STATUSES } from '../lib/moduleStatuses';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
@@ -221,47 +222,15 @@ export function ModulesPage() {
       list = list.filter((m) => allowed.has((m.status ?? '').toLowerCase()));
     }
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 24 * 60 * 60 * 1000);
-    const toDate = (iso: string) => new Date(iso.slice(0, 10));
-    const inRange = (value: Date, min: Date, max: Date) =>
-      value.getTime() >= min.getTime() && value.getTime() <= max.getTime();
-    const matchStartPreset = (d: Date, preset: string) => {
-      if (preset === '1_week') return inRange(d, today, addDays(today, 7));
-      if (preset === '2_weeks') return inRange(d, today, addDays(today, 14));
-      if (preset === '1_month') return inRange(d, today, addDays(today, 30));
-      if (preset === '2_months') return inRange(d, today, addDays(today, 60));
-      return false;
-    };
     if (startDateList.length > 0) {
-      const hasCustomStart = startDateList.includes('custom');
-      list = list.filter((m) => {
-        const sd = m.start_date?.trim();
-        if (!sd) return false;
-        const d = toDate(sd);
-        if (hasCustomStart)
-          return (
-            startAfter !== null &&
-            startBefore !== null &&
-            inRange(d, toDate(startAfter), toDate(startBefore))
-          );
-        return startDateList.some((p) => matchStartPreset(d, p));
-      });
+      const presets = startDateList.includes('custom') ? ['custom'] : startDateList;
+      const matches = createDateRangeFilter(presets, startAfter, startBefore, now);
+      list = list.filter((m) => matches(m.start_date));
     }
     if (dueDateList.length > 0) {
-      const hasCustomDue = dueDateList.includes('custom');
-      list = list.filter((m) => {
-        const td = m.target_date?.trim();
-        if (!td) return false;
-        const d = toDate(td);
-        if (hasCustomDue)
-          return (
-            dueAfter !== null &&
-            dueBefore !== null &&
-            inRange(d, toDate(dueAfter), toDate(dueBefore))
-          );
-        return dueDateList.some((p) => matchStartPreset(d, p));
-      });
+      const presets = dueDateList.includes('custom') ? ['custom'] : dueDateList;
+      const matches = createDateRangeFilter(presets, dueAfter, dueBefore, now);
+      list = list.filter((m) => matches(m.target_date));
     }
     return list;
   }, [
